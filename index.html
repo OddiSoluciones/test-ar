@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modelo 3D con Anclaje AR (Híbrido)</title>
+
+  <!-- Importar model-viewer -->
+  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+
+  <style>
+    :not(:defined) > * {
+      display: none;
+    }
+
+    body, html { 
+      margin: 0; 
+      padding: 0; 
+      width: 100%; 
+      height: 100%; 
+      font-family: 'Roboto', sans-serif;
+      background-color: #000;
+      overflow: hidden;
+    }
+
+    /* Video de fondo para "AR Inmediato" (sin anclaje) */
+    #camera-background {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      opacity: 0.8;
+    }
+
+    model-viewer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background-color: transparent;
+      --poster-color: transparent;
+    }
+
+    /* Botón AR personalizado (Fuera del model-viewer para control total) */
+    #ar-button {
+      background-image: url(https://modelviewer.dev/shared-assets/icons/ic_view_in_ar_new_googblue_48dp.png);
+      background-repeat: no-repeat;
+      background-size: 20px 20px;
+      background-position: 12px 50%;
+      background-color: #fff;
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 30px;
+      padding: 0px 16px 0px 40px;
+      font-family: Roboto, Regular, Helvetica, sans-serif;
+      font-size: 14px;
+      color: #4285f4;
+      height: 36px;
+      line-height: 36px;
+      border-radius: 18px;
+      border: 1px solid #DADCE0;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      cursor: pointer;
+      z-index: 100; /* Z-index alto para asegurar visibilidad */
+      display: flex; /* Asegurar display flex */
+      align-items: center;
+    }
+
+    #ar-button:active {
+      background-color: #E8EAED;
+    }
+    
+    #ar-button.disabled {
+      background-color: #ccc;
+      color: #666;
+      cursor: not-allowed;
+      filter: grayscale(1);
+    }
+
+    /* Prompt de AR */
+    @keyframes circle {
+      from { transform: translateX(-50%) rotate(0deg) translateX(50px) rotate(0deg); }
+      to   { transform: translateX(-50%) rotate(360deg) translateX(50px) rotate(-360deg); }
+    }
+
+    @keyframes elongate {
+      from { transform: translateX(100%); }
+      to   { transform: translateX(-100%); }
+    }
+
+    model-viewer > #ar-prompt {
+      position: absolute;
+      left: 50%;
+      bottom: 175px;
+      animation: elongate 2s infinite ease-in-out alternate;
+      display: none;
+    }
+
+    model-viewer[ar-status="session-started"] > #ar-prompt {
+      display: block;
+    }
+
+    model-viewer > #ar-prompt > img {
+      animation: circle 4s linear infinite;
+    }
+
+    /* Mensajes de estado */
+    #status-overlay {
+      position: absolute;
+      top: 20px;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 8px 16px;
+      background: rgba(0, 0, 0, 0.6);
+      color: white;
+      border-radius: 20px;
+      font-size: 14px;
+      transition: opacity 0.3s;
+    }
+    
+    .hidden {
+      opacity: 0;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Video de fondo (Cámara automática) -->
+  <video id="camera-background" autoplay playsinline muted></video>
+
+  <!-- Botón AR Externo (Siempre visible) -->
+  <button id="ar-button">
+    Anclar en superficie (AR)
+  </button>
+
+  <model-viewer
+    src="/Hotel.glb"
+    ios-src="ruta/del/modelo.usdz"
+    alt="Modelo 3D de Hotel"
+    ar
+    ar-modes="webxr scene-viewer quick-look"
+    ar-placement="floor"
+    camera-controls
+    touch-action="pan-y"
+    shadow-intensity="1"
+    auto-rotate
+    disable-tap
+  >
+    
+    <div id="ar-prompt">
+      <img src="https://modelviewer.dev/shared-assets/icons/hand.png" width="40" height="40" alt="Mover dispositivo">
+    </div>
+
+    <div id="status-overlay">
+      <div id="status-text" class="status-badge">Iniciando cámara...</div>
+    </div>
+
+  </model-viewer>
+
+  <script>
+    const videoElement = document.getElementById('camera-background');
+    const modelViewer = document.querySelector('model-viewer');
+    const statusText = document.getElementById('status-text');
+    const arButton = document.getElementById('ar-button');
+
+    // 1. Iniciar cámara automática
+    async function initCamera() {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('API de cámara no disponible');
+        }
+        
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false
+        });
+        
+        videoElement.srcObject = stream;
+        statusText.textContent = "Vista previa. Pulsa 'Anclar' para modo AR.";
+        
+        setTimeout(() => {
+          statusText.classList.add('hidden');
+        }, 5000);
+
+      } catch (err) {
+        console.error("Error cámara:", err);
+        statusText.textContent = "Cámara de fondo no disponible.";
+      }
+    }
+
+    initCamera();
+
+    // 2. Control manual del Botón AR
+    arButton.addEventListener('click', () => {
+      if (modelViewer.canActivateAR) {
+        modelViewer.activateAR();
+      } else {
+        // Fallback o mensaje de error
+        const isSecure = window.location.protocol === 'https:';
+        let msg = "Tu dispositivo no soporta AR nativo (WebXR).";
+        
+        if (!isSecure && window.location.hostname !== 'localhost') {
+          msg += " Nota: WebXR requiere HTTPS.";
+        }
+        
+        alert(msg);
+        console.warn("Fallo al activar AR: canActivateAR es false");
+      }
+    });
+
+    // 3. Gestión de eventos AR
+    modelViewer.addEventListener('ar-status', (event) => {
+      if (event.detail.status === 'session-started') {
+        videoElement.pause();
+        videoElement.style.display = 'none';
+        arButton.style.display = 'none'; // Ocultar botón durante AR
+        statusText.classList.remove('hidden');
+        statusText.textContent = "Mueve el móvil para detectar suelo.";
+      } else if (event.detail.status === 'not-presenting') {
+        videoElement.style.display = 'block';
+        videoElement.play();
+        arButton.style.display = 'flex'; // Mostrar botón al volver
+        statusText.classList.remove('hidden');
+        statusText.textContent = "Modo vista previa";
+        setTimeout(() => statusText.classList.add('hidden'), 3000);
+      }
+    });
+    
+    // Verificación inicial de soporte AR para estilo visual (opcional)
+    // No ocultamos el botón, pero podríamos indicar si está deshabilitado visualmente
+    /*
+    modelViewer.addEventListener('load', () => {
+      if (!modelViewer.canActivateAR) {
+        // Opcional: arButton.classList.add('disabled');
+        // arButton.textContent = "AR no disponible";
+      }
+    });
+    */
+
+  </script>
+</body>
+</html>
